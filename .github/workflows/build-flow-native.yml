@@ -3,7 +3,7 @@ name: Build FLOW with embedded llama.cpp
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, "feature/chat-model-manager-phase1" ]
 
 permissions:
   contents: read
