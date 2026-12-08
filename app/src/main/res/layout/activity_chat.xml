@@ -34,6 +34,19 @@
             android:textColor="@color/flow_text_primary"
             android:textSize="14sp"
             android:textStyle="bold" />
+        <TextView
+            android:id="@+id/clearChatButton"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="end"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="16dp"
+            android:text="CLEAR"
+            android:textColor="@color/flow_cyan"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:contentDescription="Clear conversation" />
     </com.google.android.material.appbar.MaterialToolbar>
 
     <TextView
@@ -81,17 +94,7 @@
             android:id="@+id/messageList"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:padding="16dp"
-                android:background="@drawable/bg_chat_assistant"
-                android:text="Good day. I'm FLOW. My local intelligence is ready. Start a conversation whenever you are."
-                android:textColor="@color/flow_text_primary"
-                android:textSize="14sp"
-                android:lineSpacingExtra="3dp" />
-        </LinearLayout>
+            android:orientation="vertical" />
     </ScrollView>
 
     <LinearLayout
