@@ -1,5 +1,5 @@
 export interface Env {
-  GEMINI_API_KEY: string;
+  AI: Ai;
   FLOW_ACCESS_TOKEN: string;
 }
 
@@ -32,33 +32,18 @@ export default {
       return json({ error: "A prompt is required." }, 400);
     }
     if (body.prompt.length > 16000) return json({ error: "Prompt is too long." }, 413);
-    if (!env.GEMINI_API_KEY) return json({ error: "Cloud AI is not configured on the server." }, 503);
 
     try {
-      const upstream = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" +
-          encodeURIComponent(env.GEMINI_API_KEY),
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: body.prompt }] }],
-            generationConfig: { temperature: 0.7, maxOutputTokens: 512 },
-          }),
-        },
-      );
-      const result = await upstream.json() as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        error?: { message?: string };
-      };
-      if (!upstream.ok) {
-        return json({ error: result.error?.message || "The AI provider rejected the request." }, upstream.status);
-      }
-      const text = result.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim();
-      if (!text) return json({ error: "The AI provider returned an empty response." }, 502);
+      const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+        messages: [{ role: "user", content: body.prompt }],
+        max_tokens: 512,
+        temperature: 0.7,
+      }) as { response?: string };
+      const text = result.response?.trim();
+      if (!text) return json({ error: "The cloud model returned an empty response." }, 502);
       return json({ text });
     } catch {
-      return json({ error: "Could not reach the AI provider. Please try again." }, 502);
+      return json({ error: "Cloud AI is busy or its free daily allowance has been reached. Try again later." }, 503);
     }
   },
 };
