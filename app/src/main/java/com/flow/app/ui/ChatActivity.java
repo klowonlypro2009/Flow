@@ -47,7 +47,10 @@ public class ChatActivity extends AppCompatActivity {
             + "Give concise answers unless asked for detail. Do not display internal reasoning. "
             + "Explain uncertainty honestly. Never claim to have performed device actions unless they were actually performed.";
     private ActivityChatBinding binding;
-    private final ExecutorService inferenceExecutor = Executors.newSingleThreadExecutor();
+    // One process-wide worker owns the native model. Activity recreation must not unload it.
+    private static final ExecutorService inferenceExecutor = Executors.newSingleThreadExecutor();
+    private static volatile boolean sharedModelReady;
+    private static volatile String sharedModelPath;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final JSONArray conversation = new JSONArray();
     private boolean requestInProgress;
@@ -83,8 +86,19 @@ public class ChatActivity extends AppCompatActivity {
         if (initialMessage != null && !initialMessage.trim().isEmpty()) binding.messageInput.setText(initialMessage);
 
         File savedModel = new File(getFilesDir(), MODEL_NAME);
-        if (savedModel.exists() && savedModel.length() > 100_000_000L) loadModel(savedModel);
-        else setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+        if (savedModel.exists() && savedModel.length() > 100_000_000L) {
+            if (sharedModelReady && savedModel.getAbsolutePath().equals(sharedModelPath)) {
+                modelReady = true;
+                binding.loadModelButton.setEnabled(true);
+                binding.loadModelButton.setText("CHANGE MODEL");
+                setStatus("LOCAL AI READY · ON-DEVICE");
+            } else {
+                loadModel(savedModel);
+            }
+        } else {
+            modelReady = false;
+            setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+        }
     }
 
     private String buildSystemPrompt() {
@@ -166,6 +180,8 @@ public class ChatActivity extends AppCompatActivity {
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                 output.getFD().sync();
                 NativeAI.nativeUnload();
+                sharedModelReady = false;
+                sharedModelPath = null;
                 if (backup.exists()) backup.delete();
                 boolean hadPreviousModel = destination.exists();
                 if (hadPreviousModel && !destination.renameTo(backup))
@@ -180,6 +196,8 @@ public class ChatActivity extends AppCompatActivity {
                 mainHandler.post(() -> {
                     if (binding == null) return;
                     modelReady = false;
+                    sharedModelReady = false;
+                    sharedModelPath = null;
                     setStatus("MODEL IMPORT FAILED");
                     addBubble("I couldn't import that model: " + e.getMessage(), false);
                     binding.loadModelButton.setEnabled(true);
@@ -202,6 +220,8 @@ public class ChatActivity extends AppCompatActivity {
         catch (Throwable t) { error = t.getMessage(); }
         final boolean success = loaded;
         final String detail = error;
+        sharedModelReady = success;
+        sharedModelPath = success ? file.getAbsolutePath() : null;
         mainHandler.post(() -> {
             if (binding == null) return;
             modelReady = success;
@@ -374,10 +394,6 @@ public class ChatActivity extends AppCompatActivity {
     private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override protected void onDestroy() {
-        if (isFinishing()) inferenceExecutor.execute(() -> {
-            try { NativeAI.nativeUnload(); } catch (Throwable ignored) { }
-        });
-        inferenceExecutor.shutdown();
         if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); textToSpeech = null; }
         binding = null;
         super.onDestroy();
