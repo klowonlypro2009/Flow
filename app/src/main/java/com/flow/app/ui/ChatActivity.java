@@ -18,6 +18,8 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.EditText;
+import android.text.InputType;
 import android.graphics.Typeface;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -40,6 +42,9 @@ public class ChatActivity extends AppCompatActivity {
     private static final String MODEL_NAME = "flow-model.gguf";
     private static final String PREFS_NAME = "flow_chat";
     private static final String HISTORY_KEY = "conversation";
+    private static final String CLOUD_PREFS = "flow_cloud";
+    private static final String CLOUD_URL = "worker_url";
+    private static final String CLOUD_TOKEN = "access_token";
     private static final int MAX_HISTORY_MESSAGES = 5;
     private static final int MAX_PROMPT_CHARS = 4400;
     private static final int MAX_MESSAGE_CHARS = 1800;
@@ -115,6 +120,7 @@ public class ChatActivity extends AppCompatActivity {
         binding.backButton.setOnClickListener(v -> finish());
         binding.clearChatButton.setOnClickListener(v -> clearChat());
         binding.loadModelButton.setOnClickListener(v -> chooseModel());
+        binding.cloudAiButton.setOnClickListener(v -> configureCloudAI());
         binding.sendButton.setOnClickListener(v -> sendMessage());
         binding.messageInput.setOnEditorActionListener((text, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) { sendMessage(); return true; }
@@ -138,7 +144,10 @@ public class ChatActivity extends AppCompatActivity {
         if (initialMessage != null && !initialMessage.trim().isEmpty()) binding.messageInput.setText(initialMessage);
 
         File savedModel = new File(getFilesDir(), MODEL_NAME);
-        if (savedModel.exists() && savedModel.length() > 100_000_000L) {
+        if (isCloudConfigured()) {
+            modelReady = false;
+            setStatus("CLOUD AI AVAILABLE · ONLINE");
+        } else if (savedModel.exists() && savedModel.length() > 100_000_000L) {
             if (sharedModelReady && savedModel.getAbsolutePath().equals(sharedModelPath)) {
                 modelReady = true;
                 binding.loadModelButton.setEnabled(true);
@@ -157,6 +166,55 @@ public class ChatActivity extends AppCompatActivity {
             modelReady = false;
             setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
         }
+    }
+
+    private boolean isCloudConfigured() {
+        SharedPreferences prefs = getSharedPreferences(CLOUD_PREFS, MODE_PRIVATE);
+        return !prefs.getString(CLOUD_URL, "").trim().isEmpty()
+                && !prefs.getString(CLOUD_TOKEN, "").trim().isEmpty();
+    }
+
+    private void configureCloudAI() {
+        SharedPreferences prefs = getSharedPreferences(CLOUD_PREFS, MODE_PRIVATE);
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(20);
+        fields.setPadding(pad, dp(8), pad, 0);
+
+        EditText endpoint = new EditText(this);
+        endpoint.setSingleLine(true);
+        endpoint.setHint("https://your-worker.workers.dev");
+        endpoint.setText(prefs.getString(CLOUD_URL, ""));
+        fields.addView(endpoint, new LinearLayout.LayoutParams(-1, -2));
+
+        EditText token = new EditText(this);
+        token.setSingleLine(true);
+        token.setHint("FLOW access token");
+        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setText(prefs.getString(CLOUD_TOKEN, ""));
+        fields.addView(token, new LinearLayout.LayoutParams(-1, -2));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Connect FLOW Cloud AI")
+                .setMessage("Enter your deployed Cloudflare Worker URL and its access token. Never enter your Gemini API key here.")
+                .setView(fields)
+                .setPositiveButton("SAVE", (dialog, which) -> {
+                    String url = endpoint.getText().toString().trim();
+                    String access = token.getText().toString().trim();
+                    if (url.isEmpty() || access.isEmpty() || !url.startsWith("https://")) {
+                        android.widget.Toast.makeText(this, "Enter a valid HTTPS Worker URL and access token.", android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    prefs.edit().putString(CLOUD_URL, url).putString(CLOUD_TOKEN, access).apply();
+                    setStatus("CLOUD AI AVAILABLE · ONLINE");
+                    android.widget.Toast.makeText(this, "Cloud AI settings saved on this device.", android.widget.Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("DISCONNECT", (dialog, which) -> {
+                    prefs.edit().remove(CLOUD_URL).remove(CLOUD_TOKEN).apply();
+                    setStatus(modelReady ? "LOCAL AI READY · ON-DEVICE" : "MODEL REQUIRED · SELECT A .GGUF FILE");
+                })
+                .setNegativeButton("CANCEL", null)
+                .show();
     }
 
     private String buildSystemPrompt() {
@@ -324,8 +382,12 @@ public class ChatActivity extends AppCompatActivity {
 
     private void sendMessage() {
         if (sharedGenerationInProgress || requestInProgress || binding == null) return;
-        if (!modelReady) {
-            setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+        final SharedPreferences cloudPrefs = getSharedPreferences(CLOUD_PREFS, MODE_PRIVATE);
+        final String cloudUrl = cloudPrefs.getString(CLOUD_URL, "").trim();
+        final String cloudToken = cloudPrefs.getString(CLOUD_TOKEN, "").trim();
+        final boolean useCloud = !cloudUrl.isEmpty() && !cloudToken.isEmpty();
+        if (!modelReady && !useCloud) {
+            setStatus("MODEL REQUIRED · SELECT A .GGUF FILE OR CONNECT CLOUD AI");
             chooseModel();
             return;
         }
@@ -344,8 +406,20 @@ public class ChatActivity extends AppCompatActivity {
         final String prompt = buildPrompt();
         inferenceExecutor.execute(() -> {
             String response;
-            try { response = NativeAI.nativeGenerate(prompt, 96); }
-            catch (Throwable t) { response = "Local inference failed: " + t.getMessage(); }
+            try {
+                if (useCloud) {
+                    try {
+                        response = com.flow.app.ai.CloudAIClient.generate(cloudUrl, cloudToken, prompt);
+                    } catch (Exception cloudError) {
+                        if (modelReady) response = NativeAI.nativeGenerate(prompt, 96);
+                        else response = "Cloud AI error: " + cloudError.getMessage();
+                    }
+                } else {
+                    response = NativeAI.nativeGenerate(prompt, 96);
+                }
+            } catch (Throwable t) {
+                response = "AI request failed: " + t.getMessage();
+            }
             final String answer = cleanResponse(response);
 
             // Persist the completed answer even if the user left Chat while inference ran.
