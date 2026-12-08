@@ -411,11 +411,11 @@ public class ChatActivity extends AppCompatActivity {
                     try {
                         response = com.flow.app.ai.CloudAIClient.generate(cloudUrl, cloudToken, prompt);
                     } catch (Exception cloudError) {
-                        if (modelReady) response = NativeAI.nativeGenerate(prompt, 96);
+                        if (modelReady) response = NativeAI.nativeGenerate(prompt, 192);
                         else response = "Cloud AI error: " + cloudError.getMessage();
                     }
                 } else {
-                    response = NativeAI.nativeGenerate(prompt, 96);
+                    response = NativeAI.nativeGenerate(prompt, 192);
                 }
             } catch (Throwable t) {
                 response = "AI request failed: " + t.getMessage();
