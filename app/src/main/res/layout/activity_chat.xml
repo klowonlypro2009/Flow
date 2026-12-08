@@ -34,6 +34,19 @@
             android:textColor="@color/flow_text_primary"
             android:textSize="14sp"
             android:textStyle="bold" />
+        <TextView
+            android:id="@+id/clearChatButton"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="end"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="16dp"
+            android:text="CLEAR"
+            android:textColor="@color/flow_cyan"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:contentDescription="Clear conversation" />
     </com.google.android.material.appbar.MaterialToolbar>
 
     <TextView
@@ -81,17 +94,7 @@
             android:id="@+id/messageList"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:padding="16dp"
-                android:background="@drawable/bg_chat_assistant"
-                android:text="Good day. I'm FLOW. My local intelligence is ready. Start a conversation whenever you are."
-                android:textColor="@color/flow_text_primary"
-                android:textSize="14sp"
-                android:lineSpacingExtra="3dp" />
-        </LinearLayout>
+            android:orientation="vertical" />
     </ScrollView>
 
     <LinearLayout
@@ -111,18 +114,24 @@
         <EditText
             android:id="@+id/messageInput"
             android:layout_width="0dp"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="52dp"
+            android:maxHeight="120dp"
             android:layout_weight="1"
             android:background="@drawable/bg_chat_input"
-            android:hint="Message FLOW..."
-            android:imeOptions="actionSend"
+            android:hint="Type your message here…"
+            android:imeOptions="actionSend|flagNoExtractUi"
             android:inputType="textCapSentences|textMultiLine"
+            android:gravity="top|start"
             android:maxLines="4"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
+            android:paddingStart="15dp"
+            android:paddingTop="14dp"
+            android:paddingEnd="15dp"
+            android:paddingBottom="12dp"
             android:textColor="@color/flow_text_primary"
             android:textColorHint="@color/flow_text_muted"
-            android:textSize="14sp" />
+            android:textCursorDrawable="@null"
+            android:textSize="16sp" />
         <com.google.android.material.button.MaterialButton
             android:id="@+id/sendButton"
             android:layout_width="52dp"

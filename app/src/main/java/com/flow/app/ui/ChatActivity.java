@@ -1,6 +1,14 @@
 package com.flow.app.ui;
 
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.app.AlertDialog;
+import android.speech.tts.TextToSpeech;
+import android.text.Html;
+import android.text.Spanned;
+import java.util.Locale;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -29,6 +37,8 @@ import java.util.concurrent.Executors;
 public class ChatActivity extends AppCompatActivity {
     private static final int PICK_MODEL = 4101;
     private static final String MODEL_NAME = "flow-model.gguf";
+    private static final String PREFS_NAME = "flow_chat";
+    private static final String HISTORY_KEY = "conversation";
     private static final int MAX_HISTORY_MESSAGES = 7;
     private static final int MAX_PROMPT_CHARS = 5200;
     private static final int MAX_MESSAGE_CHARS = 1800;
@@ -37,11 +47,39 @@ public class ChatActivity extends AppCompatActivity {
             + "Give concise answers unless asked for detail. Do not display internal reasoning. "
             + "Explain uncertainty honestly. Never claim to have performed device actions unless they were actually performed.";
     private ActivityChatBinding binding;
-    private final ExecutorService inferenceExecutor = Executors.newSingleThreadExecutor();
+    // One process-wide worker owns the native model. Activity recreation must not unload it.
+    private static final ExecutorService inferenceExecutor = Executors.newSingleThreadExecutor();
+    private static volatile boolean sharedModelReady;
+    private static volatile boolean sharedModelLoading;
+    private static volatile String sharedModelPath;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable modelStateWatcher = new Runnable() {
+        @Override public void run() {
+            if (binding == null) return;
+            File model = new File(getFilesDir(), MODEL_NAME);
+            if (sharedModelReady && model.getAbsolutePath().equals(sharedModelPath)) {
+                modelReady = true;
+                binding.loadModelButton.setEnabled(true);
+                binding.loadModelButton.setText("CHANGE MODEL");
+                setStatus("LOCAL AI READY · ON-DEVICE");
+            } else if (sharedModelLoading && model.getAbsolutePath().equals(sharedModelPath)) {
+                modelReady = false;
+                binding.loadModelButton.setEnabled(false);
+                binding.loadModelButton.setText("LOADING MODEL…");
+                setStatus("LOADING LOCAL MODEL · PLEASE WAIT…");
+                mainHandler.postDelayed(this, 350);
+            } else if (!sharedModelReady) {
+                modelReady = false;
+                binding.loadModelButton.setEnabled(true);
+                binding.loadModelButton.setText("SELECT LOCAL MODEL");
+                setStatus("MODEL LOAD FAILED · TRY AGAIN");
+            }
+        }
+    };
     private final JSONArray conversation = new JSONArray();
     private boolean requestInProgress;
     private boolean modelReady;
+    private TextToSpeech textToSpeech;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -52,23 +90,98 @@ public class ChatActivity extends AppCompatActivity {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
+        textToSpeech = new TextToSpeech(this, status -> { if (status == TextToSpeech.SUCCESS && textToSpeech != null) textToSpeech.setLanguage(Locale.getDefault()); });
         binding.backButton.setOnClickListener(v -> finish());
+        binding.clearChatButton.setOnClickListener(v -> clearChat());
         binding.loadModelButton.setOnClickListener(v -> chooseModel());
         binding.sendButton.setOnClickListener(v -> sendMessage());
         binding.messageInput.setOnEditorActionListener((text, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) { sendMessage(); return true; }
             return false;
         });
-        conversation.put(newMessage("system", SYSTEM_PROMPT));
+
+        conversation.put(newMessage("system", buildSystemPrompt()));
+        restoreConversation();
+        if (conversation.length() == 1) {
+            addBubble("Welcome to FLOW. Select a local GGUF model to begin chatting. Your conversations stay on this device.", false);
+        }
+
+        String initialMessage = getIntent().getStringExtra("flow_initial_message");
+        if (initialMessage != null && !initialMessage.trim().isEmpty()) binding.messageInput.setText(initialMessage);
+
         File savedModel = new File(getFilesDir(), MODEL_NAME);
-        if (savedModel.exists() && savedModel.length() > 100_000_000L) loadModel(savedModel);
-        else setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+        if (savedModel.exists() && savedModel.length() > 100_000_000L) {
+            if (sharedModelReady && savedModel.getAbsolutePath().equals(sharedModelPath)) {
+                modelReady = true;
+                binding.loadModelButton.setEnabled(true);
+                binding.loadModelButton.setText("CHANGE MODEL");
+                setStatus("LOCAL AI READY · ON-DEVICE");
+            } else if (sharedModelLoading && savedModel.getAbsolutePath().equals(sharedModelPath)) {
+                modelReady = false;
+                binding.loadModelButton.setEnabled(false);
+                binding.loadModelButton.setText("LOADING MODEL…");
+                setStatus("LOADING LOCAL MODEL · PLEASE WAIT…");
+                mainHandler.postDelayed(modelStateWatcher, 350);
+            } else {
+                loadModel(savedModel);
+            }
+        } else {
+            modelReady = false;
+            setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+        }
+    }
+
+    private String buildSystemPrompt() {
+        String style = getSharedPreferences("flow_settings", MODE_PRIVATE).getString("style", "Balanced");
+        String memory = getSharedPreferences("flow_memory", MODE_PRIVATE).getString("items", "");
+        String prompt = SYSTEM_PROMPT + " Response style: " + style + ".";
+        if (!memory.trim().isEmpty()) prompt += " User-approved memories (context only): " + memory;
+        return prompt;
     }
 
     private JSONObject newMessage(String role, String content) {
         JSONObject item = new JSONObject();
         try { item.put("role", role); item.put("content", content); } catch (Exception ignored) { }
         return item;
+    }
+
+    private void restoreConversation() {
+        String saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(HISTORY_KEY, null);
+        if (saved == null) return;
+        try {
+            JSONArray history = new JSONArray(saved);
+            for (int i = Math.max(0, history.length() - MAX_HISTORY_MESSAGES); i < history.length(); i++) {
+                JSONObject item = history.optJSONObject(i);
+                if (item == null) continue;
+                String role = item.optString("role", "");
+                String content = item.optString("content", "");
+                if ((role.equals("user") || role.equals("assistant")) && !content.isEmpty()) {
+                    conversation.put(newMessage(role, content));
+                    addBubble(content, role.equals("user"));
+                }
+            }
+        } catch (Exception ignored) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().remove(HISTORY_KEY).apply();
+        }
+    }
+
+    private void saveConversation() {
+        JSONArray history = new JSONArray();
+        for (int i = 1; i < conversation.length(); i++) {
+            JSONObject item = conversation.optJSONObject(i);
+            if (item != null) history.put(item);
+        }
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(HISTORY_KEY, history.toString()).apply();
+    }
+
+    private void clearChat() {
+        if (requestInProgress) return;
+        while (conversation.length() > 0) conversation.remove(0);
+        conversation.put(newMessage("system", SYSTEM_PROMPT));
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().remove(HISTORY_KEY).apply();
+        binding.messageList.removeAllViews();
+        addBubble("Chat cleared. I'm FLOW. Select a model if one isn't loaded, then start a new conversation.", false);
     }
 
     private void chooseModel() {
@@ -88,7 +201,7 @@ public class ChatActivity extends AppCompatActivity {
         inferenceExecutor.execute(() -> {
             File destination = new File(getFilesDir(), MODEL_NAME);
             File temporary = new File(getFilesDir(), MODEL_NAME + ".part");
-            try { NativeAI.nativeUnload(); destination.delete(); } catch (Throwable ignored) { }
+            File backup = new File(getFilesDir(), MODEL_NAME + ".bak");
             try (InputStream input = getContentResolver().openInputStream(uri);
                  FileOutputStream output = new FileOutputStream(temporary)) {
                 if (input == null) throw new IllegalStateException("Android could not open that file.");
@@ -96,22 +209,60 @@ public class ChatActivity extends AppCompatActivity {
                 int count;
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                 output.getFD().sync();
-                if (!temporary.renameTo(destination)) throw new IllegalStateException("Could not save the model in FLOW storage.");
+                NativeAI.nativeUnload();
+                sharedModelReady = false;
+                sharedModelLoading = false;
+                sharedModelPath = null;
+                if (backup.exists()) backup.delete();
+                boolean hadPreviousModel = destination.exists();
+                if (hadPreviousModel && !destination.renameTo(backup))
+                    throw new IllegalStateException("Could not safely back up the previous model.");
+                if (!temporary.renameTo(destination)) {
+                    if (hadPreviousModel) backup.renameTo(destination);
+                    throw new IllegalStateException("Could not save the model in FLOW storage.");
+                }
+                sharedModelReady = false;
+                sharedModelLoading = true;
+                sharedModelPath = destination.getAbsolutePath();
                 loadModelOnWorker(destination);
             } catch (Exception e) {
                 temporary.delete();
                 mainHandler.post(() -> {
                     if (binding == null) return;
+                    modelReady = false;
+                    sharedModelReady = false;
+                    sharedModelLoading = false;
+                    sharedModelPath = null;
                     setStatus("MODEL IMPORT FAILED");
                     addBubble("I couldn't import that model: " + e.getMessage(), false);
                     binding.loadModelButton.setEnabled(true);
+                    binding.loadModelButton.setText("SELECT LOCAL MODEL");
                 });
             }
         });
     }
 
     private void loadModel(File file) {
+        if (sharedModelReady && file.getAbsolutePath().equals(sharedModelPath)) {
+            modelReady = true;
+            binding.loadModelButton.setEnabled(true);
+            binding.loadModelButton.setText("CHANGE MODEL");
+            setStatus("LOCAL AI READY · ON-DEVICE");
+            return;
+        }
+        if (sharedModelLoading && file.getAbsolutePath().equals(sharedModelPath)) {
+            binding.loadModelButton.setEnabled(false);
+            setStatus("LOADING LOCAL MODEL · PLEASE WAIT…");
+            mainHandler.removeCallbacks(modelStateWatcher);
+            mainHandler.postDelayed(modelStateWatcher, 350);
+            return;
+        }
+        sharedModelReady = false;
+        sharedModelLoading = true;
+        sharedModelPath = file.getAbsolutePath();
+        modelReady = false;
         binding.loadModelButton.setEnabled(false);
+        binding.loadModelButton.setText("LOADING MODEL…");
         setStatus("LOADING LOCAL MODEL · PLEASE WAIT…");
         inferenceExecutor.execute(() -> loadModelOnWorker(file));
     }
@@ -123,9 +274,14 @@ public class ChatActivity extends AppCompatActivity {
         catch (Throwable t) { error = t.getMessage(); }
         final boolean success = loaded;
         final String detail = error;
+        sharedModelReady = success;
+        sharedModelLoading = false;
+        sharedModelPath = success ? file.getAbsolutePath() : null;
         mainHandler.post(() -> {
             if (binding == null) return;
             modelReady = success;
+            File backup = new File(getFilesDir(), MODEL_NAME + ".bak");
+            if (success) backup.delete();
             binding.loadModelButton.setEnabled(true);
             binding.loadModelButton.setText(success ? "CHANGE MODEL" : "SELECT LOCAL MODEL");
             setStatus(success ? "LOCAL AI READY · ON-DEVICE" : "MODEL LOAD FAILED");
@@ -136,12 +292,17 @@ public class ChatActivity extends AppCompatActivity {
 
     private void sendMessage() {
         if (requestInProgress || binding == null) return;
-        if (!modelReady) { addBubble("Please select and load a GGUF model first.", false); return; }
+        if (!modelReady) {
+            setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+            chooseModel();
+            return;
+        }
         String message = binding.messageInput.getText() == null ? "" : binding.messageInput.getText().toString().trim();
         if (message.isEmpty()) return;
         addBubble(message, true);
         binding.messageInput.setText("");
         conversation.put(newMessage("user", message));
+        saveConversation();
         requestInProgress = true;
         binding.sendButton.setEnabled(false);
         binding.messageInput.setEnabled(false);
@@ -159,6 +320,7 @@ public class ChatActivity extends AppCompatActivity {
                 addBubble(answer, false);
                 conversation.put(newMessage("assistant", answer));
                 trimHistory();
+                saveConversation();
                 requestInProgress = false;
                 binding.sendButton.setEnabled(true);
                 binding.messageInput.setEnabled(true);
@@ -223,7 +385,10 @@ public class ChatActivity extends AppCompatActivity {
 
     private TextView addBubble(String message, boolean fromUser) {
         TextView bubble = new TextView(this);
-        bubble.setText(message);
+        String escaped = message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        escaped = escaped.replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>").replace("\n", "<br>");
+        Spanned formatted = Html.fromHtml(escaped, Html.FROM_HTML_MODE_COMPACT);
+        bubble.setText(formatted);
         bubble.setTextColor(ContextCompat.getColor(this, R.color.flow_text_primary));
         bubble.setTextSize(14f);
         bubble.setLineSpacing(dp(3), 1f);
@@ -234,18 +399,58 @@ public class ChatActivity extends AppCompatActivity {
                 fromUser ? (int) (getResources().getDisplayMetrics().widthPixels * 0.78f) : -1, -2);
         params.gravity = fromUser ? Gravity.END : Gravity.START;
         params.bottomMargin = dp(12);
+        bubble.setOnLongClickListener(v -> { showMessageActions(message, fromUser); return true; });
         binding.messageList.addView(bubble, params);
         binding.chatScroll.post(() -> binding.chatScroll.fullScroll(android.view.View.FOCUS_DOWN));
         return bubble;
     }
 
+    private void showMessageActions(String message, boolean fromUser) {
+        String[] actions = fromUser ? new String[]{"Copy"} : new String[]{"Copy", "Read aloud", "Regenerate response"};
+        new AlertDialog.Builder(this).setItems(actions, (dialog, which) -> {
+            if (which == 0) {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("FLOW message", message));
+                android.widget.Toast.makeText(this, "Copied.", android.widget.Toast.LENGTH_SHORT).show();
+            } else if (which == 1 && !fromUser) {
+                if (getSharedPreferences("flow_settings", MODE_PRIVATE).getBoolean("speech_output", false) && textToSpeech != null)
+                    textToSpeech.speak(message, TextToSpeech.QUEUE_FLUSH, null, "flow-response");
+                else android.widget.Toast.makeText(this, "Enable speech output in FLOW Settings first.", android.widget.Toast.LENGTH_SHORT).show();
+            } else if (which == 2 && !fromUser) {
+                regenerateLastResponse();
+            }
+        }).show();
+    }
+
+    private void regenerateLastResponse() {
+        if (requestInProgress || !modelReady) return;
+        int assistantIndex = -1;
+        int userIndex = -1;
+        String lastUser = null;
+        for (int i = conversation.length() - 1; i >= 1; i--) {
+            JSONObject item = conversation.optJSONObject(i);
+            if (item == null) continue;
+            String role = item.optString("role", "");
+            if (assistantIndex < 0 && "assistant".equals(role)) assistantIndex = i;
+            if ("user".equals(role)) { userIndex = i; lastUser = item.optString("content", ""); break; }
+        }
+        if (userIndex < 1 || lastUser == null) return;
+        if (assistantIndex > userIndex) conversation.remove(assistantIndex);
+        conversation.remove(userIndex);
+        binding.messageList.removeAllViews();
+        for (int i = 1; i < conversation.length(); i++) {
+            JSONObject item = conversation.optJSONObject(i);
+            if (item != null) addBubble(item.optString("content", ""), "user".equals(item.optString("role", "")));
+        }
+        binding.messageInput.setText(lastUser);
+        sendMessage();
+    }
+
     private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override protected void onDestroy() {
-        if (isFinishing()) inferenceExecutor.execute(() -> {
-            try { NativeAI.nativeUnload(); } catch (Throwable ignored) { }
-        });
-        inferenceExecutor.shutdown();
+        mainHandler.removeCallbacks(modelStateWatcher);
+        if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); textToSpeech = null; }
         binding = null;
         super.onDestroy();
     }
