@@ -77,6 +77,20 @@
         app:layout_constraintTop_toBottomOf="@id/chatStatus"
         app:layout_constraintStart_toStartOf="parent" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/cloudAiButton"
+        android:layout_width="wrap_content"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginStart="8dp"
+        android:text="CLOUD AI SETUP"
+        android:textSize="10sp"
+        android:textColor="@color/flow_cyan"
+        app:backgroundTint="@color/flow_surface"
+        app:cornerRadius="12dp"
+        app:layout_constraintTop_toBottomOf="@id/chatStatus"
+        app:layout_constraintStart_toEndOf="@id/loadModelButton" />
+
     <ScrollView
         android:id="@+id/chatScroll"
         android:layout_width="0dp"
@@ -86,7 +100,7 @@
         android:paddingTop="18dp"
         android:paddingEnd="18dp"
         android:paddingBottom="12dp"
-        app:layout_constraintTop_toBottomOf="@id/loadModelButton"
+        app:layout_constraintTop_toBottomOf="@id/cloudAiButton"
         app:layout_constraintBottom_toTopOf="@id/composer"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
