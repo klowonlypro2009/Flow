@@ -1,6 +1,13 @@
 package com.flow.app.ui;
 
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.app.AlertDialog;
+import android.speech.tts.TextToSpeech;
+import android.text.Html;
+import android.text.Spanned;
+import java.util.Locale;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
@@ -45,6 +52,7 @@ public class ChatActivity extends AppCompatActivity {
     private final JSONArray conversation = new JSONArray();
     private boolean requestInProgress;
     private boolean modelReady;
+    private TextToSpeech textToSpeech;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -55,6 +63,7 @@ public class ChatActivity extends AppCompatActivity {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
+        textToSpeech = new TextToSpeech(this, status -> { if (status == TextToSpeech.SUCCESS && textToSpeech != null) textToSpeech.setLanguage(Locale.getDefault()); });
         binding.backButton.setOnClickListener(v -> finish());
         binding.clearChatButton.setOnClickListener(v -> clearChat());
         binding.loadModelButton.setOnClickListener(v -> chooseModel());
@@ -64,15 +73,26 @@ public class ChatActivity extends AppCompatActivity {
             return false;
         });
 
-        conversation.put(newMessage("system", SYSTEM_PROMPT));
+        conversation.put(newMessage("system", buildSystemPrompt()));
         restoreConversation();
         if (conversation.length() == 1) {
             addBubble("Welcome to FLOW. Select a local GGUF model to begin chatting. Your conversations stay on this device.", false);
         }
 
+        String initialMessage = getIntent().getStringExtra("flow_initial_message");
+        if (initialMessage != null && !initialMessage.trim().isEmpty()) binding.messageInput.setText(initialMessage);
+
         File savedModel = new File(getFilesDir(), MODEL_NAME);
         if (savedModel.exists() && savedModel.length() > 100_000_000L) loadModel(savedModel);
         else setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+    }
+
+    private String buildSystemPrompt() {
+        String style = getSharedPreferences("flow_settings", MODE_PRIVATE).getString("style", "Balanced");
+        String memory = getSharedPreferences("flow_memory", MODE_PRIVATE).getString("items", "");
+        String prompt = SYSTEM_PROMPT + " Response style: " + style + ".";
+        if (!memory.trim().isEmpty()) prompt += " User-approved memories (context only): " + memory;
+        return prompt;
     }
 
     private JSONObject newMessage(String role, String content) {
@@ -290,7 +310,10 @@ public class ChatActivity extends AppCompatActivity {
 
     private TextView addBubble(String message, boolean fromUser) {
         TextView bubble = new TextView(this);
-        bubble.setText(message);
+        String escaped = message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        escaped = escaped.replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>").replace("\n", "<br>");
+        Spanned formatted = Html.fromHtml(escaped, Html.FROM_HTML_MODE_COMPACT);
+        bubble.setText(formatted);
         bubble.setTextColor(ContextCompat.getColor(this, R.color.flow_text_primary));
         bubble.setTextSize(14f);
         bubble.setLineSpacing(dp(3), 1f);
@@ -301,9 +324,49 @@ public class ChatActivity extends AppCompatActivity {
                 fromUser ? (int) (getResources().getDisplayMetrics().widthPixels * 0.78f) : -1, -2);
         params.gravity = fromUser ? Gravity.END : Gravity.START;
         params.bottomMargin = dp(12);
+        bubble.setOnLongClickListener(v -> { showMessageActions(message, fromUser); return true; });
         binding.messageList.addView(bubble, params);
         binding.chatScroll.post(() -> binding.chatScroll.fullScroll(android.view.View.FOCUS_DOWN));
         return bubble;
+    }
+
+    private void showMessageActions(String message, boolean fromUser) {
+        String[] actions = fromUser ? new String[]{"Copy"} : new String[]{"Copy", "Read aloud", "Regenerate response"};
+        new AlertDialog.Builder(this).setItems(actions, (dialog, which) -> {
+            if (which == 0) {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("FLOW message", message));
+                android.widget.Toast.makeText(this, "Copied.", android.widget.Toast.LENGTH_SHORT).show();
+            } else if (which == 1 && !fromUser) {
+                if (textToSpeech != null) textToSpeech.speak(message, TextToSpeech.QUEUE_FLUSH, null, "flow-response");
+            } else if (which == 2 && !fromUser) {
+                regenerateLastResponse();
+            }
+        }).show();
+    }
+
+    private void regenerateLastResponse() {
+        if (requestInProgress || !modelReady) return;
+        int assistantIndex = -1;
+        int userIndex = -1;
+        String lastUser = null;
+        for (int i = conversation.length() - 1; i >= 1; i--) {
+            JSONObject item = conversation.optJSONObject(i);
+            if (item == null) continue;
+            String role = item.optString("role", "");
+            if (assistantIndex < 0 && "assistant".equals(role)) assistantIndex = i;
+            if ("user".equals(role)) { userIndex = i; lastUser = item.optString("content", ""); break; }
+        }
+        if (userIndex < 1 || lastUser == null) return;
+        if (assistantIndex > userIndex) conversation.remove(assistantIndex);
+        conversation.remove(userIndex);
+        binding.messageList.removeAllViews();
+        for (int i = 1; i < conversation.length(); i++) {
+            JSONObject item = conversation.optJSONObject(i);
+            if (item != null) addBubble(item.optString("content", ""), "user".equals(item.optString("role", "")));
+        }
+        binding.messageInput.setText(lastUser);
+        sendMessage();
     }
 
     private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
@@ -313,6 +376,7 @@ public class ChatActivity extends AppCompatActivity {
             try { NativeAI.nativeUnload(); } catch (Throwable ignored) { }
         });
         inferenceExecutor.shutdown();
+        if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); textToSpeech = null; }
         binding = null;
         super.onDestroy();
     }
