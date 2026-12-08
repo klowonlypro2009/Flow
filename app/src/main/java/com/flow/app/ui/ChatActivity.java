@@ -50,8 +50,32 @@ public class ChatActivity extends AppCompatActivity {
     // One process-wide worker owns the native model. Activity recreation must not unload it.
     private static final ExecutorService inferenceExecutor = Executors.newSingleThreadExecutor();
     private static volatile boolean sharedModelReady;
+    private static volatile boolean sharedModelLoading;
     private static volatile String sharedModelPath;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable modelStateWatcher = new Runnable() {
+        @Override public void run() {
+            if (binding == null) return;
+            File model = new File(getFilesDir(), MODEL_NAME);
+            if (sharedModelReady && model.getAbsolutePath().equals(sharedModelPath)) {
+                modelReady = true;
+                binding.loadModelButton.setEnabled(true);
+                binding.loadModelButton.setText("CHANGE MODEL");
+                setStatus("LOCAL AI READY · ON-DEVICE");
+            } else if (sharedModelLoading && model.getAbsolutePath().equals(sharedModelPath)) {
+                modelReady = false;
+                binding.loadModelButton.setEnabled(false);
+                binding.loadModelButton.setText("LOADING MODEL…");
+                setStatus("LOADING LOCAL MODEL · PLEASE WAIT…");
+                mainHandler.postDelayed(this, 350);
+            } else if (!sharedModelReady) {
+                modelReady = false;
+                binding.loadModelButton.setEnabled(true);
+                binding.loadModelButton.setText("SELECT LOCAL MODEL");
+                setStatus("MODEL LOAD FAILED · TRY AGAIN");
+            }
+        }
+    };
     private final JSONArray conversation = new JSONArray();
     private boolean requestInProgress;
     private boolean modelReady;
@@ -92,6 +116,12 @@ public class ChatActivity extends AppCompatActivity {
                 binding.loadModelButton.setEnabled(true);
                 binding.loadModelButton.setText("CHANGE MODEL");
                 setStatus("LOCAL AI READY · ON-DEVICE");
+            } else if (sharedModelLoading && savedModel.getAbsolutePath().equals(sharedModelPath)) {
+                modelReady = false;
+                binding.loadModelButton.setEnabled(false);
+                binding.loadModelButton.setText("LOADING MODEL…");
+                setStatus("LOADING LOCAL MODEL · PLEASE WAIT…");
+                mainHandler.postDelayed(modelStateWatcher, 350);
             } else {
                 loadModel(savedModel);
             }
@@ -181,6 +211,7 @@ public class ChatActivity extends AppCompatActivity {
                 output.getFD().sync();
                 NativeAI.nativeUnload();
                 sharedModelReady = false;
+                sharedModelLoading = false;
                 sharedModelPath = null;
                 if (backup.exists()) backup.delete();
                 boolean hadPreviousModel = destination.exists();
@@ -190,6 +221,9 @@ public class ChatActivity extends AppCompatActivity {
                     if (hadPreviousModel) backup.renameTo(destination);
                     throw new IllegalStateException("Could not save the model in FLOW storage.");
                 }
+                sharedModelReady = false;
+                sharedModelLoading = true;
+                sharedModelPath = destination.getAbsolutePath();
                 loadModelOnWorker(destination);
             } catch (Exception e) {
                 temporary.delete();
@@ -197,6 +231,7 @@ public class ChatActivity extends AppCompatActivity {
                     if (binding == null) return;
                     modelReady = false;
                     sharedModelReady = false;
+                    sharedModelLoading = false;
                     sharedModelPath = null;
                     setStatus("MODEL IMPORT FAILED");
                     addBubble("I couldn't import that model: " + e.getMessage(), false);
@@ -208,7 +243,26 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void loadModel(File file) {
+        if (sharedModelReady && file.getAbsolutePath().equals(sharedModelPath)) {
+            modelReady = true;
+            binding.loadModelButton.setEnabled(true);
+            binding.loadModelButton.setText("CHANGE MODEL");
+            setStatus("LOCAL AI READY · ON-DEVICE");
+            return;
+        }
+        if (sharedModelLoading && file.getAbsolutePath().equals(sharedModelPath)) {
+            binding.loadModelButton.setEnabled(false);
+            setStatus("LOADING LOCAL MODEL · PLEASE WAIT…");
+            mainHandler.removeCallbacks(modelStateWatcher);
+            mainHandler.postDelayed(modelStateWatcher, 350);
+            return;
+        }
+        sharedModelReady = false;
+        sharedModelLoading = true;
+        sharedModelPath = file.getAbsolutePath();
+        modelReady = false;
         binding.loadModelButton.setEnabled(false);
+        binding.loadModelButton.setText("LOADING MODEL…");
         setStatus("LOADING LOCAL MODEL · PLEASE WAIT…");
         inferenceExecutor.execute(() -> loadModelOnWorker(file));
     }
@@ -221,6 +275,7 @@ public class ChatActivity extends AppCompatActivity {
         final boolean success = loaded;
         final String detail = error;
         sharedModelReady = success;
+        sharedModelLoading = false;
         sharedModelPath = success ? file.getAbsolutePath() : null;
         mainHandler.post(() -> {
             if (binding == null) return;
@@ -394,6 +449,7 @@ public class ChatActivity extends AppCompatActivity {
     private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override protected void onDestroy() {
+        mainHandler.removeCallbacks(modelStateWatcher);
         if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); textToSpeech = null; }
         binding = null;
         super.onDestroy();
