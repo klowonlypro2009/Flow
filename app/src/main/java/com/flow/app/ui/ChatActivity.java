@@ -10,36 +10,32 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.graphics.Typeface;
-
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
-
 import com.flow.app.R;
 import com.flow.app.ai.NativeAI;
 import com.flow.app.databinding.ActivityChatBinding;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
-
 import java.io.File;
 import java.io.InputStream;
 import java.io.FileOutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Fully local chat. GGUF is copied into app-private storage and loaded through JNI. */
 public class ChatActivity extends AppCompatActivity {
     private static final int PICK_MODEL = 4101;
-    private static final String PREFS = "flow_local_ai";
     private static final String MODEL_NAME = "flow-model.gguf";
+    private static final int MAX_HISTORY_MESSAGES = 7;
+    private static final int MAX_PROMPT_CHARS = 5200;
+    private static final int MAX_MESSAGE_CHARS = 1800;
     private static final String SYSTEM_PROMPT = "You are FLOW, a highly intelligent strategist and personal assistant. "
             + "Be analytical, proactive, composed, and practical. Speak English. "
             + "Give concise answers unless asked for detail. Do not display internal reasoning. "
             + "Explain uncertainty honestly. Never claim to have performed device actions unless they were actually performed.";
-
     private ActivityChatBinding binding;
     private final ExecutorService inferenceExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -56,7 +52,6 @@ public class ChatActivity extends AppCompatActivity {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
-
         binding.backButton.setOnClickListener(v -> finish());
         binding.loadModelButton.setOnClickListener(v -> chooseModel());
         binding.sendButton.setOnClickListener(v -> sendMessage());
@@ -64,14 +59,16 @@ public class ChatActivity extends AppCompatActivity {
             if (actionId == EditorInfo.IME_ACTION_SEND) { sendMessage(); return true; }
             return false;
         });
-
-        JSONObject system = new JSONObject();
-        try { system.put("role", "system"); system.put("content", SYSTEM_PROMPT); conversation.put(system); }
-        catch (Exception ignored) { }
-
+        conversation.put(newMessage("system", SYSTEM_PROMPT));
         File savedModel = new File(getFilesDir(), MODEL_NAME);
         if (savedModel.exists() && savedModel.length() > 100_000_000L) loadModel(savedModel);
         else setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+    }
+
+    private JSONObject newMessage(String role, String content) {
+        JSONObject item = new JSONObject();
+        try { item.put("role", role); item.put("content", content); } catch (Exception ignored) { }
+        return item;
     }
 
     private void chooseModel() {
@@ -91,10 +88,7 @@ public class ChatActivity extends AppCompatActivity {
         inferenceExecutor.execute(() -> {
             File destination = new File(getFilesDir(), MODEL_NAME);
             File temporary = new File(getFilesDir(), MODEL_NAME + ".part");
-            try {
-                NativeAI.nativeUnload();
-                destination.delete();
-            } catch (Throwable ignored) { }
+            try { NativeAI.nativeUnload(); destination.delete(); } catch (Throwable ignored) { }
             try (InputStream input = getContentResolver().openInputStream(uri);
                  FileOutputStream output = new FileOutputStream(temporary)) {
                 if (input == null) throw new IllegalStateException("Android could not open that file.");
@@ -135,7 +129,8 @@ public class ChatActivity extends AppCompatActivity {
             binding.loadModelButton.setEnabled(true);
             binding.loadModelButton.setText(success ? "CHANGE MODEL" : "SELECT LOCAL MODEL");
             setStatus(success ? "LOCAL AI READY · ON-DEVICE" : "MODEL LOAD FAILED");
-            if (!success) addBubble("I couldn't load this GGUF model. " + (detail == null ? "Check that it is a compatible text model and that storage is available." : detail), false);
+            if (!success) addBubble("I couldn't load this GGUF model. " +
+                    (detail == null ? "Check that it is a compatible text model and that storage is available." : detail), false);
         });
     }
 
@@ -146,10 +141,7 @@ public class ChatActivity extends AppCompatActivity {
         if (message.isEmpty()) return;
         addBubble(message, true);
         binding.messageInput.setText("");
-        try { JSONObject user = new JSONObject(); user.put("role", "user"); user.put("content", message); conversation.put(user); }
-        catch (Exception e) { addBubble("I couldn't prepare that message.", false); return; }
-        while (conversation.length() > 9) conversation.remove(1);
-
+        conversation.put(newMessage("user", message));
         requestInProgress = true;
         binding.sendButton.setEnabled(false);
         binding.messageInput.setEnabled(false);
@@ -160,13 +152,13 @@ public class ChatActivity extends AppCompatActivity {
             String response;
             try { response = NativeAI.nativeGenerate(prompt, 120); }
             catch (Throwable t) { response = "Local inference failed: " + t.getMessage(); }
-            final String answer = response;
+            final String answer = cleanResponse(response);
             mainHandler.post(() -> {
                 if (binding == null) return;
                 binding.messageList.removeView(pending);
                 addBubble(answer, false);
-                try { JSONObject assistant = new JSONObject(); assistant.put("role", "assistant"); assistant.put("content", answer); conversation.put(assistant); }
-                catch (Exception ignored) { }
+                conversation.put(newMessage("assistant", answer));
+                trimHistory();
                 requestInProgress = false;
                 binding.sendButton.setEnabled(true);
                 binding.messageInput.setEnabled(true);
@@ -176,6 +168,34 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private String buildPrompt() {
+        trimHistory();
+        String prompt = formatConversation();
+        while (prompt.length() > MAX_PROMPT_CHARS && conversation.length() > 3) {
+            conversation.remove(1);
+            if (conversation.length() > 1) conversation.remove(1);
+            prompt = formatConversation();
+        }
+        if (prompt.length() > MAX_PROMPT_CHARS && conversation.length() > 1) {
+            JSONObject latest = conversation.optJSONObject(conversation.length() - 1);
+            if (latest != null && "user".equals(latest.optString("role"))) {
+                String content = latest.optString("content", "");
+                if (content.length() > MAX_MESSAGE_CHARS) {
+                    try { latest.put("content", content.substring(0, MAX_MESSAGE_CHARS / 2)
+                            + "\n[...message shortened...]\n"
+                            + content.substring(content.length() - MAX_MESSAGE_CHARS / 2)); }
+                    catch (Exception ignored) { }
+                }
+            }
+            prompt = formatConversation();
+        }
+        return prompt;
+    }
+
+    private void trimHistory() {
+        while (conversation.length() > MAX_HISTORY_MESSAGES + 1) conversation.remove(1);
+    }
+
+    private String formatConversation() {
         StringBuilder prompt = new StringBuilder();
         for (int i = 0; i < conversation.length(); i++) {
             JSONObject item = conversation.optJSONObject(i);
@@ -185,6 +205,18 @@ public class ChatActivity extends AppCompatActivity {
         }
         prompt.append("<|im_start|>assistant\n/no_think\n");
         return prompt.toString();
+    }
+
+    private String cleanResponse(String raw) {
+        if (raw == null) return "The model returned no response. Please try again.";
+        String result = raw.trim();
+        int start = result.indexOf("<think>");
+        int end = result.indexOf("</think>");
+        if (start >= 0 && end > start)
+            result = result.substring(0, start) + result.substring(end + "</think>".length());
+        else if (start >= 0) result = result.substring(0, start);
+        result = result.replace("</think>", "").replace("<think>", "").trim();
+        return result.isEmpty() ? "I couldn't produce a visible answer. Please try again." : result;
     }
 
     private void setStatus(String status) { if (binding != null) binding.chatStatus.setText(status); }
@@ -210,9 +242,9 @@ public class ChatActivity extends AppCompatActivity {
     private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override protected void onDestroy() {
-        if (isFinishing()) {
-            inferenceExecutor.execute(() -> { try { NativeAI.nativeUnload(); } catch (Throwable ignored) { } });
-        }
+        if (isFinishing()) inferenceExecutor.execute(() -> {
+            try { NativeAI.nativeUnload(); } catch (Throwable ignored) { }
+        });
         inferenceExecutor.shutdown();
         binding = null;
         super.onDestroy();
