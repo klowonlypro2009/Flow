@@ -1,24 +1,26 @@
 # FLOW Cloud AI Worker
 
-This Worker securely proxies FLOW chat requests to the Gemini Developer API. The Gemini key is stored as a Cloudflare Worker secret and is never shipped in the Android APK.
+This Worker securely proxies FLOW chat requests to Cloudflare Workers AI. The model runs in Cloudflare's hosted infrastructure; no model weights or AI provider key are stored in the Android APK.
 
-## Required secrets
+## Free allowance
 
-Set these secrets in the Cloudflare Worker:
-- `GEMINI_API_KEY`: API key from the provider account owner.
-- `FLOW_ACCESS_TOKEN`: a long, random private token shared with the FLOW app configuration.
+Cloudflare Workers AI currently includes 10,000 Neurons per day on the Free plan. The allowance is shared across the account and resets daily. If it is exhausted, chat requests will pause until the allowance resets. Model availability and quotas can change; check Cloudflare's current pricing and model catalog before deployment.
 
-Never commit either secret to GitHub. Do not paste them into source code or screenshots.
+## Account and secrets
+
+A parent/guardian or other eligible adult account owner should create and manage the Cloudflare account and deployment.
+
+Set one Worker secret:
+- `FLOW_ACCESS_TOKEN`: a long, random private token shared only with your FLOW app configuration.
+
+Do not commit the token to GitHub or paste it into source code. The Worker uses a Cloudflare AI binding, so no separate model-provider API key is needed.
 
 ## Deploy
 
-1. Install Wrangler on a computer with Node.js.
-2. From this folder run `npx wrangler secret put GEMINI_API_KEY` and enter the key when prompted.
-3. Run `npx wrangler secret put FLOW_ACCESS_TOKEN` and enter a separate long random token.
-4. Run `npx wrangler deploy`.
-5. Copy the deployed Worker URL (for example, `https://flow-cloud-ai.<your-subdomain>.workers.dev`) into FLOW Cloud AI settings. The app endpoint must end in `/chat`.
-
-The free plan has request and CPU limits. Gemini free-tier quotas and model availability can change. Do not send private or sensitive chat content to the provider.
+1. From this folder, install/use Wrangler on a computer with Node.js.
+2. Run `npx wrangler secret put FLOW_ACCESS_TOKEN` and enter a long random token when prompted.
+3. Run `npx wrangler deploy`.
+4. Copy the deployed Worker URL (for example, `https://flow-cloud-ai.<your-subdomain>.workers.dev`) into FLOW Cloud AI settings. The app accepts the base URL and adds `/chat`.
 
 ## API
 
@@ -27,4 +29,4 @@ Headers: `Authorization: Bearer <FLOW_ACCESS_TOKEN>`, `Content-Type: application
 Body: `{"prompt":"..."}`
 Response: `{"text":"..."}`
 
-The Worker intentionally has no public health endpoint that reveals configuration.
+The Worker uses `@cf/meta/llama-3.1-8b-instruct`. It requires a valid bearer token and limits prompt length. Do not send private or sensitive conversations to a hosted AI service.
