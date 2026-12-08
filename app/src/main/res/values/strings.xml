@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FLOW</string>
+    <string name="home_eyebrow">PERSONAL INTELLIGENCE SYSTEM</string>
+    <string name="home_title">Ready when you are.</string>
+    <string name="home_description">An analytical, proactive assistant designed to help you think clearly and move forward.</string>
+    <string name="orb_description">FLOW holographic assistant indicator</string>
+    <string name="status_ready">SYSTEM READY · FOUNDATION MODE</string>
+    <string name="status_foundation">FOUNDATION MODULE · COMING SOON</string>
+    <string name="activate_voice">Activate voice</string>
+    <string name="open_chat">Open chat</string>
+    <string name="foundation_note">Voice, AI services and device actions will be connected in upcoming milestones.</string>
+    <string name="chat_title">Chat</string>
+    <string name="chat_placeholder">Your conversation workspace is ready. AI services will be connected in Milestone 3.</string>
+    <string name="tools_title">Tools</string>
+    <string name="tools_placeholder">Connected tools and approved actions will appear here.</string>
+    <string name="memory_title">Memory</string>
+    <string name="memory_placeholder">Your private, user-controlled memory space will be added in a later milestone.</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_placeholder">Personality, privacy, permissions and assistant preferences will live here.</string>
+</resources>

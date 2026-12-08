@@ -1,0 +1,83 @@
+name: Build FLOW with embedded llama.cpp
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 29.0.14206865
+  CMAKE_VERSION: 3.31.6
+
+jobs:
+  android-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out FLOW
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and CMake
+        run: |
+          sdkmanager "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_NDK=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "${ANDROID_SDK_ROOT}/cmake/${CMAKE_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Check out llama.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          path: third_party/llama.cpp
+          fetch-depth: 1
+
+      - name: Configure native ARM64 libraries
+        run: |
+          cmake -S native -B native/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DLLAMA_CPP_DIR="${GITHUB_WORKSPACE}/third_party/llama.cpp" \
+            -DCMAKE_INSTALL_PREFIX="${GITHUB_WORKSPACE}/native/install"
+
+      - name: Compile native libraries
+        run: cmake --build native/build --config Release --parallel 2
+
+      - name: Package native libraries for FLOW
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          find native/build -type f -name '*.so' -exec cp -v {} app/src/main/jniLibs/arm64-v8a/ \;
+          test -f app/src/main/jniLibs/arm64-v8a/libflowllama.so
+          test -f app/src/main/jniLibs/arm64-v8a/libllama.so
+          echo "Packaged libraries:"
+          ls -lh app/src/main/jniLibs/arm64-v8a
+
+      - name: Build FLOW debug APK
+        run: chmod +x ./gradlew && ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FLOW-native-arm64-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload source-ready native libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: FLOW-native-arm64-libraries
+          path: app/src/main/jniLibs/arm64-v8a/*.so
+          if-no-files-found: error
+          retention-days: 14

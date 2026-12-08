@@ -1,0 +1,18 @@
+<resources>
+    <style name="Base.AppTheme" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/flow_cyan</item>
+        <item name="colorPrimary">@color/flow_blue</item>
+        <item name="colorOnPrimary">@color/flow_text_primary</item>
+        <item name="colorSecondary">@color/flow_cyan</item>
+        <item name="colorOnSecondary">@color/flow_background</item>
+        <item name="colorSurface">@color/flow_surface</item>
+        <item name="colorOnSurface">@color/flow_text_primary</item>
+        <item name="android:windowBackground">@color/flow_background</item>
+        <item name="android:statusBarColor">@color/flow_background</item>
+        <item name="android:navigationBarColor">@color/flow_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="AppTheme" parent="Base.AppTheme" />
+</resources>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Base.AppTheme" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/flow_cyan</item>
+        <item name="colorPrimary">@color/flow_blue</item>
+        <item name="colorOnPrimary">@color/flow_background</item>
+        <item name="colorSecondary">@color/flow_cyan</item>
+        <item name="colorOnSecondary">@color/flow_background</item>
+        <item name="android:statusBarColor">@color/flow_background</item>
+        <item name="android:navigationBarColor">@color/flow_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="AppTheme" parent="Base.AppTheme" />
+    <style name="Widget.Flow.Button.Primary" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/flow_cyan</item>
+        <item name="android:textColor">@color/flow_background</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+    <style name="Widget.Flow.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="strokeColor">@color/flow_outline</item>
+        <item name="android:textColor">@color/flow_text_primary</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+</resources>

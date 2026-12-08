@@ -1,0 +1,220 @@
+package com.flow.app.ui;
+
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.graphics.Typeface;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+
+import com.flow.app.R;
+import com.flow.app.ai.NativeAI;
+import com.flow.app.databinding.ActivityChatBinding;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.InputStream;
+import java.io.FileOutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Fully local chat. GGUF is copied into app-private storage and loaded through JNI. */
+public class ChatActivity extends AppCompatActivity {
+    private static final int PICK_MODEL = 4101;
+    private static final String PREFS = "flow_local_ai";
+    private static final String MODEL_NAME = "flow-model.gguf";
+    private static final String SYSTEM_PROMPT = "You are FLOW, a highly intelligent strategist and personal assistant. "
+            + "Be analytical, proactive, composed, and practical. Speak English. "
+            + "Give concise answers unless asked for detail. Do not display internal reasoning. "
+            + "Explain uncertainty honestly. Never claim to have performed device actions unless they were actually performed.";
+
+    private ActivityChatBinding binding;
+    private final ExecutorService inferenceExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final JSONArray conversation = new JSONArray();
+    private boolean requestInProgress;
+    private boolean modelReady;
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        binding = ActivityChatBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
+        ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+
+        binding.backButton.setOnClickListener(v -> finish());
+        binding.loadModelButton.setOnClickListener(v -> chooseModel());
+        binding.sendButton.setOnClickListener(v -> sendMessage());
+        binding.messageInput.setOnEditorActionListener((text, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEND) { sendMessage(); return true; }
+            return false;
+        });
+
+        JSONObject system = new JSONObject();
+        try { system.put("role", "system"); system.put("content", SYSTEM_PROMPT); conversation.put(system); }
+        catch (Exception ignored) { }
+
+        File savedModel = new File(getFilesDir(), MODEL_NAME);
+        if (savedModel.exists() && savedModel.length() > 100_000_000L) loadModel(savedModel);
+        else setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+    }
+
+    private void chooseModel() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_TITLE, "Choose a GGUF model");
+        startActivityForResult(intent, PICK_MODEL);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_MODEL || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        setStatus("COPYING MODEL INTO FLOW…");
+        binding.loadModelButton.setEnabled(false);
+        inferenceExecutor.execute(() -> {
+            File destination = new File(getFilesDir(), MODEL_NAME);
+            File temporary = new File(getFilesDir(), MODEL_NAME + ".part");
+            try {
+                NativeAI.nativeUnload();
+                destination.delete();
+            } catch (Throwable ignored) { }
+            try (InputStream input = getContentResolver().openInputStream(uri);
+                 FileOutputStream output = new FileOutputStream(temporary)) {
+                if (input == null) throw new IllegalStateException("Android could not open that file.");
+                byte[] buffer = new byte[1024 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                output.getFD().sync();
+                if (!temporary.renameTo(destination)) throw new IllegalStateException("Could not save the model in FLOW storage.");
+                loadModelOnWorker(destination);
+            } catch (Exception e) {
+                temporary.delete();
+                mainHandler.post(() -> {
+                    if (binding == null) return;
+                    setStatus("MODEL IMPORT FAILED");
+                    addBubble("I couldn't import that model: " + e.getMessage(), false);
+                    binding.loadModelButton.setEnabled(true);
+                });
+            }
+        });
+    }
+
+    private void loadModel(File file) {
+        binding.loadModelButton.setEnabled(false);
+        setStatus("LOADING LOCAL MODEL · PLEASE WAIT…");
+        inferenceExecutor.execute(() -> loadModelOnWorker(file));
+    }
+
+    private void loadModelOnWorker(File file) {
+        boolean loaded = false;
+        String error = null;
+        try { loaded = NativeAI.nativeLoadModel(file.getAbsolutePath(), 4, 2048); }
+        catch (Throwable t) { error = t.getMessage(); }
+        final boolean success = loaded;
+        final String detail = error;
+        mainHandler.post(() -> {
+            if (binding == null) return;
+            modelReady = success;
+            binding.loadModelButton.setEnabled(true);
+            binding.loadModelButton.setText(success ? "CHANGE MODEL" : "SELECT LOCAL MODEL");
+            setStatus(success ? "LOCAL AI READY · ON-DEVICE" : "MODEL LOAD FAILED");
+            if (!success) addBubble("I couldn't load this GGUF model. " + (detail == null ? "Check that it is a compatible text model and that storage is available." : detail), false);
+        });
+    }
+
+    private void sendMessage() {
+        if (requestInProgress || binding == null) return;
+        if (!modelReady) { addBubble("Please select and load a GGUF model first.", false); return; }
+        String message = binding.messageInput.getText() == null ? "" : binding.messageInput.getText().toString().trim();
+        if (message.isEmpty()) return;
+        addBubble(message, true);
+        binding.messageInput.setText("");
+        try { JSONObject user = new JSONObject(); user.put("role", "user"); user.put("content", message); conversation.put(user); }
+        catch (Exception e) { addBubble("I couldn't prepare that message.", false); return; }
+        while (conversation.length() > 9) conversation.remove(1);
+
+        requestInProgress = true;
+        binding.sendButton.setEnabled(false);
+        binding.messageInput.setEnabled(false);
+        setStatus("FLOW IS THINKING…");
+        TextView pending = addBubble("Thinking…", false);
+        final String prompt = buildPrompt();
+        inferenceExecutor.execute(() -> {
+            String response;
+            try { response = NativeAI.nativeGenerate(prompt, 120); }
+            catch (Throwable t) { response = "Local inference failed: " + t.getMessage(); }
+            final String answer = response;
+            mainHandler.post(() -> {
+                if (binding == null) return;
+                binding.messageList.removeView(pending);
+                addBubble(answer, false);
+                try { JSONObject assistant = new JSONObject(); assistant.put("role", "assistant"); assistant.put("content", answer); conversation.put(assistant); }
+                catch (Exception ignored) { }
+                requestInProgress = false;
+                binding.sendButton.setEnabled(true);
+                binding.messageInput.setEnabled(true);
+                setStatus("LOCAL AI READY · ON-DEVICE");
+            });
+        });
+    }
+
+    private String buildPrompt() {
+        StringBuilder prompt = new StringBuilder();
+        for (int i = 0; i < conversation.length(); i++) {
+            JSONObject item = conversation.optJSONObject(i);
+            if (item == null) continue;
+            prompt.append("<|im_start|>").append(item.optString("role", "user")).append('\n')
+                    .append(item.optString("content", "")).append("<|im_end|>\n");
+        }
+        prompt.append("<|im_start|>assistant\n/no_think\n");
+        return prompt.toString();
+    }
+
+    private void setStatus(String status) { if (binding != null) binding.chatStatus.setText(status); }
+
+    private TextView addBubble(String message, boolean fromUser) {
+        TextView bubble = new TextView(this);
+        bubble.setText(message);
+        bubble.setTextColor(ContextCompat.getColor(this, R.color.flow_text_primary));
+        bubble.setTextSize(14f);
+        bubble.setLineSpacing(dp(3), 1f);
+        bubble.setPadding(dp(14), dp(11), dp(14), dp(11));
+        bubble.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        bubble.setBackgroundResource(fromUser ? R.drawable.bg_chat_user : R.drawable.bg_chat_assistant);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                fromUser ? (int) (getResources().getDisplayMetrics().widthPixels * 0.78f) : -1, -2);
+        params.gravity = fromUser ? Gravity.END : Gravity.START;
+        params.bottomMargin = dp(12);
+        binding.messageList.addView(bubble, params);
+        binding.chatScroll.post(() -> binding.chatScroll.fullScroll(android.view.View.FOCUS_DOWN));
+        return bubble;
+    }
+
+    private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
+
+    @Override protected void onDestroy() {
+        if (isFinishing()) {
+            inferenceExecutor.execute(() -> { try { NativeAI.nativeUnload(); } catch (Throwable ignored) { } });
+        }
+        inferenceExecutor.shutdown();
+        binding = null;
+        super.onDestroy();
+    }
+}

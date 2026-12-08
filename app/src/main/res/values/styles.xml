@@ -1,0 +1,31 @@
+<resources>
+    <style name="FlowNavigationItem">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/flow_text_secondary</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+    </style>
+    <style name="FlowEyebrow">
+        <item name="android:textColor">@color/flow_cyan</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0.14</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <style name="FlowHeading">
+        <item name="android:textColor">@color/flow_text_primary</item>
+        <item name="android:textSize">27sp</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:fontWeight">600</item>
+    </style>
+    <style name="FlowBody">
+        <item name="android:textColor">@color/flow_text_secondary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:lineSpacingExtra">4dp</item>
+    </style>
+</resources>
