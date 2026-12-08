@@ -66,7 +66,7 @@ Java_com_flow_app_ai_NativeAI_nativeGenerate(JNIEnv * env, jclass, jstring promp
     if (tokenCount <= 0) return to_java(env, "I couldn't tokenize that message. Please try again.");
 
     const uint32_t contextSize = llama_n_ctx(g_ctx);
-    const int generationLimit = std::max(16, std::min(160, static_cast<int>(maxTokens)));
+    const int generationLimit = std::max(16, std::min(256, static_cast<int>(maxTokens)));
     if (static_cast<uint32_t>(tokenCount) + static_cast<uint32_t>(generationLimit) > contextSize)
         return to_java(env, "This conversation is too long for the available context. Start a new chat or send a shorter message.");
 
