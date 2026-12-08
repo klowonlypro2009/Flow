@@ -137,6 +137,7 @@ public class ChatActivity extends AppCompatActivity {
         inferenceExecutor.execute(() -> {
             File destination = new File(getFilesDir(), MODEL_NAME);
             File temporary = new File(getFilesDir(), MODEL_NAME + ".part");
+            File backup = new File(getFilesDir(), MODEL_NAME + ".bak");
             try (InputStream input = getContentResolver().openInputStream(uri);
                  FileOutputStream output = new FileOutputStream(temporary)) {
                 if (input == null) throw new IllegalStateException("Android could not open that file.");
@@ -145,10 +146,14 @@ public class ChatActivity extends AppCompatActivity {
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                 output.getFD().sync();
                 NativeAI.nativeUnload();
-                if (destination.exists() && !destination.delete())
-                    throw new IllegalStateException("Could not replace the previous model file.");
-                if (!temporary.renameTo(destination))
+                if (backup.exists()) backup.delete();
+                boolean hadPreviousModel = destination.exists();
+                if (hadPreviousModel && !destination.renameTo(backup))
+                    throw new IllegalStateException("Could not safely back up the previous model.");
+                if (!temporary.renameTo(destination)) {
+                    if (hadPreviousModel) backup.renameTo(destination);
                     throw new IllegalStateException("Could not save the model in FLOW storage.");
+                }
                 loadModelOnWorker(destination);
             } catch (Exception e) {
                 temporary.delete();
@@ -180,6 +185,8 @@ public class ChatActivity extends AppCompatActivity {
         mainHandler.post(() -> {
             if (binding == null) return;
             modelReady = success;
+            File backup = new File(getFilesDir(), MODEL_NAME + ".bak");
+            if (success) backup.delete();
             binding.loadModelButton.setEnabled(true);
             binding.loadModelButton.setText(success ? "CHANGE MODEL" : "SELECT LOCAL MODEL");
             setStatus(success ? "LOCAL AI READY · ON-DEVICE" : "MODEL LOAD FAILED");
