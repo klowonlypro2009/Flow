@@ -40,13 +40,15 @@ public class ChatActivity extends AppCompatActivity {
     private static final String MODEL_NAME = "flow-model.gguf";
     private static final String PREFS_NAME = "flow_chat";
     private static final String HISTORY_KEY = "conversation";
-    private static final int MAX_HISTORY_MESSAGES = 7;
-    private static final int MAX_PROMPT_CHARS = 5200;
+    private static final int MAX_HISTORY_MESSAGES = 5;
+    private static final int MAX_PROMPT_CHARS = 4400;
     private static final int MAX_MESSAGE_CHARS = 1800;
-    private static final String SYSTEM_PROMPT = "You are FLOW, a highly intelligent strategist and personal assistant. "
-            + "Be analytical, proactive, composed, and practical. Speak English. "
-            + "Give concise answers unless asked for detail. Do not display internal reasoning. "
-            + "Explain uncertainty honestly. Never claim to have performed device actions unless they were actually performed.";
+    private static final String SYSTEM_PROMPT = "You are FLOW, a capable and practical on-device AI assistant. "
+            + "Answer the user's actual question directly. Speak clear, natural English. "
+            + "Be accurate, useful, and concise; use steps or examples when they make the answer clearer. "
+            + "For difficult questions, explain the key reasoning briefly without revealing hidden chain-of-thought. "
+            + "If information is missing or uncertain, say so instead of inventing details. "
+            + "Never claim to have performed actions you did not perform.";
     private ActivityChatBinding binding;
     // One process-wide worker owns the native model. Activity recreation must not unload it.
     private static final ExecutorService inferenceExecutor = Executors.newSingleThreadExecutor();
@@ -296,7 +298,11 @@ public class ChatActivity extends AppCompatActivity {
     private void loadModelOnWorker(File file) {
         boolean loaded = false;
         String error = null;
-        try { loaded = NativeAI.nativeLoadModel(file.getAbsolutePath(), 4, 2048); }
+        try {
+            int cores = Runtime.getRuntime().availableProcessors();
+            int inferenceThreads = Math.max(2, Math.min(6, cores - 1));
+            loaded = NativeAI.nativeLoadModel(file.getAbsolutePath(), inferenceThreads, 2048);
+        }
         catch (Throwable t) { error = t.getMessage(); }
         final boolean success = loaded;
         final String detail = error;
