@@ -173,7 +173,12 @@ public class MainActivity extends AppCompatActivity {
                     prefs.edit().putString("style", styles[which]).apply();
                     Toast.makeText(this, "Response style: " + styles[which], Toast.LENGTH_SHORT).show();
                     dialog.dismiss();
-                }).setNeutralButton("Clear chat history", (d, w) ->
+                }).setPositiveButton(prefs.getBoolean("speech_output", false) ? "Turn speech off" : "Turn speech on", (d, w) -> {
+                    boolean enabled = !prefs.getBoolean("speech_output", false);
+                    prefs.edit().putBoolean("speech_output", enabled).apply();
+                    Toast.makeText(this, "Speech output " + (enabled ? "enabled" : "disabled") + ".", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Clear chat history", (d, w) ->
                         getSharedPreferences("flow_chat", MODE_PRIVATE).edit().remove("conversation").apply())
                 .setNegativeButton("Close", null).show();
     }
