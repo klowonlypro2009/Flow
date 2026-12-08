@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -86,8 +87,21 @@ public class ChatActivity extends AppCompatActivity {
         binding = ActivityChatBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+
+            // Keep content inside system bars, then lift the composer above the
+            // keyboard. On edge-to-edge Android versions adjustResize alone may
+            // not move a bottom-constrained view when the IME opens.
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            ViewGroup.MarginLayoutParams composerParams =
+                    (ViewGroup.MarginLayoutParams) binding.composer.getLayoutParams();
+            int keyboardOverlap = Math.max(0, ime.bottom - bars.bottom);
+            if (composerParams.bottomMargin != keyboardOverlap) {
+                composerParams.bottomMargin = keyboardOverlap;
+                binding.composer.setLayoutParams(composerParams);
+            }
             return insets;
         });
         textToSpeech = new TextToSpeech(this, status -> { if (status == TextToSpeech.SUCCESS && textToSpeech != null) textToSpeech.setLanguage(Locale.getDefault()); });
