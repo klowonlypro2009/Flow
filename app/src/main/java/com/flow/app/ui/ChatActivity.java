@@ -1,6 +1,7 @@
 package com.flow.app.ui;
 
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -29,6 +30,8 @@ import java.util.concurrent.Executors;
 public class ChatActivity extends AppCompatActivity {
     private static final int PICK_MODEL = 4101;
     private static final String MODEL_NAME = "flow-model.gguf";
+    private static final String PREFS_NAME = "flow_chat";
+    private static final String HISTORY_KEY = "conversation";
     private static final int MAX_HISTORY_MESSAGES = 7;
     private static final int MAX_PROMPT_CHARS = 5200;
     private static final int MAX_MESSAGE_CHARS = 1800;
@@ -53,13 +56,20 @@ public class ChatActivity extends AppCompatActivity {
             return insets;
         });
         binding.backButton.setOnClickListener(v -> finish());
+        binding.clearChatButton.setOnClickListener(v -> clearChat());
         binding.loadModelButton.setOnClickListener(v -> chooseModel());
         binding.sendButton.setOnClickListener(v -> sendMessage());
         binding.messageInput.setOnEditorActionListener((text, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) { sendMessage(); return true; }
             return false;
         });
+
         conversation.put(newMessage("system", SYSTEM_PROMPT));
+        restoreConversation();
+        if (conversation.length() == 1) {
+            addBubble("Welcome to FLOW. Select a local GGUF model to begin chatting. Your conversations stay on this device.", false);
+        }
+
         File savedModel = new File(getFilesDir(), MODEL_NAME);
         if (savedModel.exists() && savedModel.length() > 100_000_000L) loadModel(savedModel);
         else setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
@@ -69,6 +79,45 @@ public class ChatActivity extends AppCompatActivity {
         JSONObject item = new JSONObject();
         try { item.put("role", role); item.put("content", content); } catch (Exception ignored) { }
         return item;
+    }
+
+    private void restoreConversation() {
+        String saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(HISTORY_KEY, null);
+        if (saved == null) return;
+        try {
+            JSONArray history = new JSONArray(saved);
+            for (int i = Math.max(0, history.length() - MAX_HISTORY_MESSAGES); i < history.length(); i++) {
+                JSONObject item = history.optJSONObject(i);
+                if (item == null) continue;
+                String role = item.optString("role", "");
+                String content = item.optString("content", "");
+                if ((role.equals("user") || role.equals("assistant")) && !content.isEmpty()) {
+                    conversation.put(newMessage(role, content));
+                    addBubble(content, role.equals("user"));
+                }
+            }
+        } catch (Exception ignored) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().remove(HISTORY_KEY).apply();
+        }
+    }
+
+    private void saveConversation() {
+        JSONArray history = new JSONArray();
+        for (int i = 1; i < conversation.length(); i++) {
+            JSONObject item = conversation.optJSONObject(i);
+            if (item != null) history.put(item);
+        }
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(HISTORY_KEY, history.toString()).apply();
+    }
+
+    private void clearChat() {
+        if (requestInProgress) return;
+        while (conversation.length() > 0) conversation.remove(0);
+        conversation.put(newMessage("system", SYSTEM_PROMPT));
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().remove(HISTORY_KEY).apply();
+        binding.messageList.removeAllViews();
+        addBubble("Chat cleared. I'm FLOW. Select a model if one isn't loaded, then start a new conversation.", false);
     }
 
     private void chooseModel() {
@@ -88,7 +137,6 @@ public class ChatActivity extends AppCompatActivity {
         inferenceExecutor.execute(() -> {
             File destination = new File(getFilesDir(), MODEL_NAME);
             File temporary = new File(getFilesDir(), MODEL_NAME + ".part");
-            try { NativeAI.nativeUnload(); destination.delete(); } catch (Throwable ignored) { }
             try (InputStream input = getContentResolver().openInputStream(uri);
                  FileOutputStream output = new FileOutputStream(temporary)) {
                 if (input == null) throw new IllegalStateException("Android could not open that file.");
@@ -96,15 +144,21 @@ public class ChatActivity extends AppCompatActivity {
                 int count;
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                 output.getFD().sync();
-                if (!temporary.renameTo(destination)) throw new IllegalStateException("Could not save the model in FLOW storage.");
+                NativeAI.nativeUnload();
+                if (destination.exists() && !destination.delete())
+                    throw new IllegalStateException("Could not replace the previous model file.");
+                if (!temporary.renameTo(destination))
+                    throw new IllegalStateException("Could not save the model in FLOW storage.");
                 loadModelOnWorker(destination);
             } catch (Exception e) {
                 temporary.delete();
                 mainHandler.post(() -> {
                     if (binding == null) return;
+                    modelReady = false;
                     setStatus("MODEL IMPORT FAILED");
                     addBubble("I couldn't import that model: " + e.getMessage(), false);
                     binding.loadModelButton.setEnabled(true);
+                    binding.loadModelButton.setText("SELECT LOCAL MODEL");
                 });
             }
         });
@@ -136,12 +190,17 @@ public class ChatActivity extends AppCompatActivity {
 
     private void sendMessage() {
         if (requestInProgress || binding == null) return;
-        if (!modelReady) { addBubble("Please select and load a GGUF model first.", false); return; }
+        if (!modelReady) {
+            setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
+            chooseModel();
+            return;
+        }
         String message = binding.messageInput.getText() == null ? "" : binding.messageInput.getText().toString().trim();
         if (message.isEmpty()) return;
         addBubble(message, true);
         binding.messageInput.setText("");
         conversation.put(newMessage("user", message));
+        saveConversation();
         requestInProgress = true;
         binding.sendButton.setEnabled(false);
         binding.messageInput.setEnabled(false);
@@ -159,6 +218,7 @@ public class ChatActivity extends AppCompatActivity {
                 addBubble(answer, false);
                 conversation.put(newMessage("assistant", answer));
                 trimHistory();
+                saveConversation();
                 requestInProgress = false;
                 binding.sendButton.setEnabled(true);
                 binding.messageInput.setEnabled(true);
