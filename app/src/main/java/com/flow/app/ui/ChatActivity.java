@@ -53,6 +53,9 @@ public class ChatActivity extends AppCompatActivity {
     private static volatile boolean sharedModelReady;
     private static volatile boolean sharedModelLoading;
     private static volatile String sharedModelPath;
+    // Generation belongs to the process, not to one Activity instance.
+    private static volatile boolean sharedGenerationInProgress;
+    private static volatile ChatActivity activeChatActivity;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable modelStateWatcher = new Runnable() {
         @Override public void run() {
@@ -80,12 +83,14 @@ public class ChatActivity extends AppCompatActivity {
     private final JSONArray conversation = new JSONArray();
     private boolean requestInProgress;
     private boolean modelReady;
+    private TextView pendingResponseBubble;
     private TextToSpeech textToSpeech;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         binding = ActivityChatBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        activeChatActivity = this;
         ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, insets) -> {
             Insets bars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
@@ -116,6 +121,13 @@ public class ChatActivity extends AppCompatActivity {
 
         conversation.put(newMessage("system", buildSystemPrompt()));
         restoreConversation();
+        if (sharedGenerationInProgress) {
+            requestInProgress = true;
+            pendingResponseBubble = addBubble("Thinking…", false);
+            binding.sendButton.setEnabled(false);
+            binding.messageInput.setEnabled(false);
+            setStatus("FLOW IS THINKING…");
+        }
         if (conversation.length() == 1) {
             addBubble("Welcome to FLOW. Select a local GGUF model to begin chatting. Your conversations stay on this device.", false);
         }
@@ -305,7 +317,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void sendMessage() {
-        if (requestInProgress || binding == null) return;
+        if (sharedGenerationInProgress || requestInProgress || binding == null) return;
         if (!modelReady) {
             setStatus("MODEL REQUIRED · SELECT A .GGUF FILE");
             chooseModel();
@@ -318,29 +330,56 @@ public class ChatActivity extends AppCompatActivity {
         conversation.put(newMessage("user", message));
         saveConversation();
         requestInProgress = true;
+        sharedGenerationInProgress = true;
         binding.sendButton.setEnabled(false);
         binding.messageInput.setEnabled(false);
         setStatus("FLOW IS THINKING…");
-        TextView pending = addBubble("Thinking…", false);
+        pendingResponseBubble = addBubble("Thinking…", false);
         final String prompt = buildPrompt();
         inferenceExecutor.execute(() -> {
             String response;
-            try { response = NativeAI.nativeGenerate(prompt, 120); }
+            try { response = NativeAI.nativeGenerate(prompt, 96); }
             catch (Throwable t) { response = "Local inference failed: " + t.getMessage(); }
             final String answer = cleanResponse(response);
+
+            // Persist the completed answer even if the user left Chat while inference ran.
+            android.content.Context app = getApplicationContext();
+            SharedPreferences prefs = app.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            try {
+                JSONArray saved = new JSONArray(prefs.getString(HISTORY_KEY, "[]"));
+                JSONObject last = saved.optJSONObject(saved.length() - 1);
+                if (last == null || !"assistant".equals(last.optString("role", ""))) {
+                    saved.put(newMessage("assistant", answer));
+                }
+                while (saved.length() > MAX_HISTORY_MESSAGES) saved.remove(0);
+                prefs.edit().putString(HISTORY_KEY, saved.toString()).apply();
+            } catch (Exception ignored) { }
+
+            sharedGenerationInProgress = false;
             mainHandler.post(() -> {
-                if (binding == null) return;
-                binding.messageList.removeView(pending);
-                addBubble(answer, false);
-                conversation.put(newMessage("assistant", answer));
-                trimHistory();
-                saveConversation();
-                requestInProgress = false;
-                binding.sendButton.setEnabled(true);
-                binding.messageInput.setEnabled(true);
-                setStatus("LOCAL AI READY · ON-DEVICE");
+                ChatActivity screen = activeChatActivity;
+                if (screen != null && screen.binding != null) screen.finishGeneration(answer);
             });
         });
+    }
+
+    private void finishGeneration(String answer) {
+        if (binding == null) return;
+        if (pendingResponseBubble != null) {
+            binding.messageList.removeView(pendingResponseBubble);
+            pendingResponseBubble = null;
+        }
+        JSONObject last = conversation.optJSONObject(conversation.length() - 1);
+        if (last == null || !"assistant".equals(last.optString("role", ""))) {
+            conversation.put(newMessage("assistant", answer));
+        }
+        trimHistory();
+        saveConversation();
+        addBubble(answer, false);
+        requestInProgress = false;
+        binding.sendButton.setEnabled(true);
+        binding.messageInput.setEnabled(true);
+        setStatus("LOCAL AI READY · ON-DEVICE");
     }
 
     private String buildPrompt() {
@@ -465,6 +504,7 @@ public class ChatActivity extends AppCompatActivity {
     @Override protected void onDestroy() {
         mainHandler.removeCallbacks(modelStateWatcher);
         if (textToSpeech != null) { textToSpeech.stop(); textToSpeech.shutdown(); textToSpeech = null; }
+        if (activeChatActivity == this) activeChatActivity = null;
         binding = null;
         super.onDestroy();
     }
