@@ -338,7 +338,9 @@ public class ChatActivity extends AppCompatActivity {
                 clipboard.setPrimaryClip(ClipData.newPlainText("FLOW message", message));
                 android.widget.Toast.makeText(this, "Copied.", android.widget.Toast.LENGTH_SHORT).show();
             } else if (which == 1 && !fromUser) {
-                if (textToSpeech != null) textToSpeech.speak(message, TextToSpeech.QUEUE_FLUSH, null, "flow-response");
+                if (getSharedPreferences("flow_settings", MODE_PRIVATE).getBoolean("speech_output", false) && textToSpeech != null)
+                    textToSpeech.speak(message, TextToSpeech.QUEUE_FLUSH, null, "flow-response");
+                else android.widget.Toast.makeText(this, "Enable speech output in FLOW Settings first.", android.widget.Toast.LENGTH_SHORT).show();
             } else if (which == 2 && !fromUser) {
                 regenerateLastResponse();
             }
