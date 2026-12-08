@@ -40,7 +40,10 @@ Java_com_flow_app_ai_NativeAI_nativeLoadModel(JNIEnv * env, jclass, jstring path
     if (!g_model) return JNI_FALSE;
     llama_context_params ctxParams = llama_context_default_params();
     ctxParams.n_ctx = static_cast<uint32_t>(std::max(512, std::min(4096, contextSize)));
-    ctxParams.n_batch = 128;
+    // The initial prompt can contain more than 128 tokens. n_batch must be large
+    // enough for the whole prompt; n_ubatch keeps memory use bounded while llama.cpp
+    // internally processes that logical batch in smaller chunks.
+    ctxParams.n_batch = ctxParams.n_ctx;
     ctxParams.n_ubatch = 128;
     ctxParams.n_threads = std::max(2, std::min(6, static_cast<int>(threads)));
     ctxParams.n_threads_batch = ctxParams.n_threads;
