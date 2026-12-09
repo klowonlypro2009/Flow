@@ -21,7 +21,7 @@ form.addEventListener("submit",async e=>{
  if(!cfg.workerUrl||cfg.workerUrl.includes("YOUR_WORKER")||!cfg.turnstileSiteKey||cfg.turnstileSiteKey==="YOUR_TURNSTILE_SITE_KEY"){notify("Secure cloud chat setup is not finished yet.");return}
  if(!turnstileToken){notify("Complete the Cloudflare security check first.");return}
  addMessage(text,"user");input.value="";resize();setBusy(true);const pending=addMessage("Thinking…","assistant");
- try{const response=await fetch(cfg.workerUrl.replace(/\/$/,"")+"/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:text,turnstileToken})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"FLOW could not get a response.");pending.textContent=data.text||"The cloud model returned an empty response."}
+ try{const response=await fetch(cfg.workerUrl.replace(/\/$/,"")+"/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:text,turnstileToken})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.verification?`${data.error||"Security verification failed."} (${data.verification})`:data.error||"FLOW could not get a response.");pending.textContent=data.text||"The cloud model returned an empty response."}
  catch(err){pending.textContent=err.message||"Connection error. Please try again.";pending.style.color="#ffb4b4"}
  finally{setBusy(false);turnstileToken=null;if(window.turnstile&&turnstileWidget!==null)window.turnstile.reset(turnstileWidget)}
 });
