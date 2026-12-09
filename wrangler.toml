@@ -1,0 +1,6 @@
+name = "flow-cloud-ai"
+main = "cloud-worker/src/index.ts"
+compatibility_date = "2026-12-01"
+
+[ai]
+binding = "AI"
