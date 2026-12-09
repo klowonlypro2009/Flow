@@ -5,7 +5,7 @@ function json(data:unknown,status=200){return new Response(JSON.stringify(data),
 async function verifyTurnstile(token:string,request:Request,secret:string):Promise<boolean>{
  if(!secret||!token||token.length>2048)return false;
  const form=new FormData();form.set("secret",secret);form.set("response",token);const ip=request.headers.get("CF-Connecting-IP");if(ip)form.set("remoteip",ip);
- try{const response=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:form});if(!response.ok)return false;const result=await response.json() as {success?:boolean;hostname?:string;action?:string};return result.success===true&&result.hostname==="flow-web-e87.pages.dev"&&result.action==="flow_chat"}catch{return false}
+ try{const response=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:form});if(!response.ok)return false;const result=await response.json() as {success?:boolean;hostname?:string;action?:string;"error-codes"?:string[]};const valid=result.success===true&&result.hostname==="flow-web-e87.pages.dev"&&result.action==="flow_chat";if(!valid)console.warn("Turnstile verification rejected",{success:result.success,hostname:result.hostname,action:result.action,errorCodes:result["error-codes"]||[]});return valid}catch(error){console.warn("Turnstile verification request failed",String(error));return false}
 }
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const origin=request.headers.get("Origin");if(origin&&origin!==ALLOWED_ORIGIN)return json({error:"Origin not allowed."},403);
