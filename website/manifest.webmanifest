@@ -1,0 +1,14 @@
+{
+  "name": "FLOW — Your AI workspace",
+  "short_name": "FLOW",
+  "description": "A thoughtful, cloud-powered AI workspace.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090d18",
+  "theme_color": "#090d18",
+  "icons": [
+    {"src":"/icons/flow.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}
+  ]
+}
