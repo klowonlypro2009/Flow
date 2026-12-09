@@ -1,58 +1,11 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#090d18">
-  <meta name="description" content="FLOW is your thoughtful AI workspace.">
-  <title>FLOW — Your AI workspace</title>
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/icons/flow.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css">
-</head>
-<body>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <a class="brand" href="/" aria-label="FLOW home"><span class="brand-mark">✦</span><span>FLOW</span></a>
-      <button class="new-chat" id="new-chat"><span>＋</span> New chat</button>
-      <p class="side-label">WORKSPACE</p>
-      <button class="side-link active"><span>◈</span> Assistant</button>
-      <button class="side-link" id="history-link"><span>◷</span> Recent chats</button>
-      <div class="sidebar-spacer"></div>
-      <div class="profile-card"><div class="avatar">F</div><div><strong>Welcome</strong><small>Your personal workspace</small></div><span class="online-dot"></span></div>
-      <p class="side-foot">FLOW AI · PREVIEW</p>
-    </aside>
-    <main class="main">
-      <header class="topbar">
-        <button class="icon-button menu-button" id="menu-button" aria-label="Open menu">☰</button>
-        <div class="crumb"><span class="crumb-muted">Workspace</span><span class="crumb-slash">/</span><strong>Assistant</strong></div>
-        <div class="top-actions"><span class="status-pill"><i></i> Cloud workspace</span><button class="icon-button" id="install-button" hidden aria-label="Install FLOW">⇩</button></div>
-      </header>
-      <section class="chat-area" id="chat-area">
-        <div class="welcome" id="welcome">
-          <div class="welcome-orb"><span>✦</span></div>
-          <p class="eyebrow">A CLEARER WAY TO THINK</p>
-          <h1>What can we <span>flow</span> through today?</h1>
-          <p class="welcome-copy">Ask questions, explore ideas, learn something new, or turn a rough thought into a plan.</p>
-          <div class="suggestions">
-            <button class="suggestion" data-prompt="Explain a difficult topic in simple steps."><span>◇</span><b>Learn something</b><small>Break down a difficult topic</small></button>
-            <button class="suggestion" data-prompt="Help me brainstorm creative ideas for a project."><span>✧</span><b>Explore ideas</b><small>Brainstorm and get inspired</small></button>
-            <button class="suggestion" data-prompt="Help me make a clear step-by-step plan."><span>↗</span><b>Make a plan</b><small>Turn a goal into next steps</small></button>
-            <button class="suggestion" data-prompt="Help me improve this writing while keeping my meaning."><span>⌁</span><b>Improve writing</b><small>Make your words clearer</small></button>
-          </div>
-        </div>
-        <div class="messages" id="messages" aria-live="polite"></div>
-      </section>
-      <footer class="composer-wrap">
-        <form class="composer" id="chat-form">
-          <textarea id="prompt" rows="1" maxlength="6000" placeholder="Message FLOW..." aria-label="Message FLOW"></textarea>
-          <div class="composer-bottom"><span class="composer-hint">Be curious. FLOW will help you think it through.</span><button class="send-button" id="send-button" type="submit" aria-label="Send message">↑</button></div>
-        </form>
-        <p class="disclaimer">AI can make mistakes. Check important information.</p>
-      </footer>
-    </main>
-  </div>
-  <div class="toast" id="toast" role="status"></div>
-  <script src="/app.js" defer></script>
-</body>
-</html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#090d18"><meta name="description" content="FLOW is your thoughtful AI workspace."><title>FLOW — Your AI workspace</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icons/flow.svg" type="image/svg+xml"><link rel="stylesheet" href="/styles.css">
+</head><body><div class="app-shell">
+<aside class="sidebar" id="sidebar"><a class="brand" href="/" aria-label="FLOW home"><span class="brand-mark">✦</span><span>FLOW</span></a><button class="new-chat" id="new-chat"><span>＋</span> New chat</button><p class="side-label">WORKSPACE</p><button class="side-link active"><span>◈</span> Assistant</button><button class="side-link" id="history-link"><span>◷</span> Recent chats</button><div class="sidebar-spacer"></div><div class="profile-card"><div class="avatar">F</div><div><strong>Welcome</strong><small>Your personal workspace</small></div><span class="online-dot"></span></div><p class="side-foot">FLOW AI · PREVIEW</p></aside>
+<main class="main"><header class="topbar"><button class="icon-button menu-button" id="menu-button" aria-label="Open menu">☰</button><div class="crumb"><span class="crumb-muted">Workspace</span><span class="crumb-slash">/</span><strong>Assistant</strong></div><div class="top-actions"><span class="status-pill"><i></i> Cloud workspace</span><button class="icon-button" id="install-button" hidden aria-label="Install FLOW">⇩</button></div></header>
+<section class="chat-area" id="chat-area"><div class="welcome" id="welcome"><div class="welcome-orb"><span>✦</span></div><p class="eyebrow">A CLEARER WAY TO THINK</p><h1>What can we <span>flow</span> through today?</h1><p class="welcome-copy">Ask questions, explore ideas, learn something new, or turn a rough thought into a plan.</p><div class="suggestions"><button class="suggestion" data-prompt="Explain a difficult topic in simple steps."><span>◇</span><b>Learn something</b><small>Break down a difficult topic</small></button><button class="suggestion" data-prompt="Help me brainstorm creative ideas for a project."><span>✧</span><b>Explore ideas</b><small>Brainstorm and get inspired</small></button><button class="suggestion" data-prompt="Help me make a clear step-by-step plan."><span>↗</span><b>Make a plan</b><small>Turn a goal into next steps</small></button><button class="suggestion" data-prompt="Help me improve this writing while keeping my meaning."><span>⌁</span><b>Improve writing</b><small>Make your words clearer</small></button></div></div><div class="messages" id="messages" aria-live="polite"></div></section>
+<footer class="composer-wrap"><form class="composer" id="chat-form"><textarea id="prompt" rows="1" maxlength="6000" placeholder="Message FLOW..." aria-label="Message FLOW"></textarea><div id="turnstile-container" class="turnstile-container" aria-label="Security verification"></div><div class="composer-bottom"><span class="composer-hint">Be curious. FLOW will help you think it through.</span><button class="send-button" id="send-button" type="submit" aria-label="Send message">↑</button></div></form><p class="disclaimer">AI can make mistakes. Check important information.</p></footer></main></div><div class="toast" id="toast" role="status"></div>
+<script src="/config.js"></script><script src="/app.js" defer></script></body></html>
